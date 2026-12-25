@@ -1,0 +1,130 @@
+---
+services:
+  openclaw-init:
+    image: busybox:1.37
+    user: "0:0"
+    read_only: true
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ceu"]
+    healthcheck:
+      disable: true
+    command:
+      - |
+        STATE_DIR=/home/node/.openclaw
+
+        mkdir -p "$$STATE_DIR"
+        mkdir -p "$$STATE_DIR/.cache"
+        mkdir -p /home/node/.npm /home/node/.cache/uv /home/node/.local /home/node/.local/bin
+
+        # Host cloudflared reaches the gateway via the shared Compose bridge.
+        PROXY_IP="$$(awk '
+          function h(c) { c = tolower(c); return index("0123456789abcdef", c) - 1 }
+          $$2 == "00000000" && $$3 ~ /^[0-9A-Fa-f]{8}$$/ && $$3 != "00000000" && h(substr($$4, length($$4))) % 4 == 3 {
+            g = $$3
+            printf "%d.%d.%d.%d\n",
+              h(substr(g, 7, 1)) * 16 + h(substr(g, 8, 1)),
+              h(substr(g, 5, 1)) * 16 + h(substr(g, 6, 1)),
+              h(substr(g, 3, 1)) * 16 + h(substr(g, 4, 1)),
+              h(substr(g, 1, 1)) * 16 + h(substr(g, 2, 1))
+            exit
+          }
+        ' /proc/net/route)"
+        : "$${PROXY_IP:?Cannot determine proxy IP}"
+
+        touch "$$STATE_DIR/.env"
+        sed -i '/^PROXY_IP=/d' "$$STATE_DIR/.env"
+        printf 'PROXY_IP=%s\n' "$$PROXY_IP" >> "$$STATE_DIR/.env"
+
+        chown -R 1000:1000 \
+          "$$STATE_DIR" \
+          /home/node/.openclaw.update-captures \
+          /home/node/.config/openclaw \
+          /home/node/.npm \
+          /home/node/.cache/uv \
+          /home/node/.local
+
+        chmod 700 \
+          "$$STATE_DIR" \
+          "$$STATE_DIR/.cache" \
+          /home/node/.openclaw.update-captures \
+          /home/node/.config/openclaw \
+          /home/node/.npm \
+          /home/node/.cache/uv \
+          /home/node/.local
+
+        chown 1000:1000 /home/node/.Trash
+        chmod 700 /home/node/.Trash
+
+        chmod 600 "$$STATE_DIR/.env"
+        if [ -f "$$STATE_DIR/openclaw.json5" ]; then
+          chmod 600 "$$STATE_DIR/openclaw.json5"
+        fi
+    volumes:
+      - openclaw-state:/home/node/.openclaw
+      - openclaw-update-captures:/home/node/.openclaw.update-captures
+      - openclaw-auth-secrets:/home/node/.config/openclaw
+      - openclaw-trash:/home/node/.Trash
+      - openclaw-npm-cache:/home/node/.npm
+      - openclaw-uv-cache:/home/node/.cache/uv
+      - openclaw-local:/home/node/.local
+
+  openclaw:
+    env_file:
+      - path: .openclaw.env
+        required: false
+    hostname: openclaw-worker
+    image: ghcr.io/disafronov/openclaw-runtime:1.0.8
+    read_only: true
+    restart: always
+    init: true
+    cap_drop:
+      - NET_RAW
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      openclaw-init:
+        condition: service_completed_successfully
+    ports:
+      - "${OPENCLAW_BIND_ADDRESS:-127.0.0.1}:${OPENCLAW_GATEWAY_PORT:-3072}:3072"
+      - "${OPENCLAW_MCP_APPS_BIND_ADDRESS:-127.0.0.1}:${OPENCLAW_MCP_APPS_PORT:-3027}:3027"
+    environment:
+      HOME: /home/node
+      OPENCLAW_HOME: /home/node
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_PATH: /home/node/.openclaw/openclaw.json5
+      OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
+      OPENCLAW_GATEWAY_PORT: "3072"
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?set OPENCLAW_GATEWAY_TOKEN}
+      XDG_CACHE_HOME: /home/node/.openclaw/.cache
+      NPM_CONFIG_CACHE: /home/node/.npm
+      UV_CACHE_DIR: /home/node/.cache/uv
+    volumes:
+      - openclaw-state:/home/node/.openclaw
+      - openclaw-update-captures:/home/node/.openclaw.update-captures
+      - openclaw-auth-secrets:/home/node/.config/openclaw
+      - openclaw-trash:/home/node/.Trash
+      - openclaw-npm-cache:/home/node/.npm
+      - openclaw-uv-cache:/home/node/.cache/uv
+      - openclaw-local:/home/node/.local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    shm_size: 512m
+    healthcheck:
+      test: ["CMD", "node", "dist/docker-healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  openclaw-state:
+  openclaw-update-captures:
+  openclaw-auth-secrets:
+  openclaw-trash:
+  openclaw-npm-cache:
+  openclaw-uv-cache:
+  openclaw-local:
