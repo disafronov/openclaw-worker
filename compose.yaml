@@ -13,8 +13,7 @@ services:
         STATE_DIR=/home/node/.openclaw
 
         mkdir -p "$$STATE_DIR"
-        mkdir -p "$$STATE_DIR/.cache"
-        mkdir -p /home/node/.npm /home/node/.cache/uv /home/node/.local /home/node/.local/bin
+        mkdir -p /home/node/.cache /home/node/.local /home/node/.local/bin
 
         # Host cloudflared reaches the gateway via the shared Compose bridge.
         PROXY_IP="$$(awk '
@@ -39,17 +38,14 @@ services:
           "$$STATE_DIR" \
           /home/node/.openclaw.update-captures \
           /home/node/.config/openclaw \
-          /home/node/.npm \
-          /home/node/.cache/uv \
+          /home/node/.cache \
           /home/node/.local
 
         chmod 700 \
           "$$STATE_DIR" \
-          "$$STATE_DIR/.cache" \
           /home/node/.openclaw.update-captures \
           /home/node/.config/openclaw \
-          /home/node/.npm \
-          /home/node/.cache/uv \
+          /home/node/.cache \
           /home/node/.local
 
         chown 1000:1000 /home/node/.Trash
@@ -64,8 +60,7 @@ services:
       - openclaw-update-captures:/home/node/.openclaw.update-captures
       - openclaw-auth-secrets:/home/node/.config/openclaw
       - openclaw-trash:/home/node/.Trash
-      - openclaw-npm-cache:/home/node/.npm
-      - openclaw-uv-cache:/home/node/.cache/uv
+      - openclaw-cache:/home/node/.cache
       - openclaw-local:/home/node/.local
 
   openclaw:
@@ -87,7 +82,7 @@ services:
         condition: service_completed_successfully
     ports:
       - "${OPENCLAW_BIND_ADDRESS:-127.0.0.1}:${OPENCLAW_GATEWAY_PORT:-3072}:3072"
-      - "${OPENCLAW_MCP_APPS_BIND_ADDRESS:-127.0.0.1}:${OPENCLAW_MCP_APPS_PORT:-3027}:3027"
+      - "${OPENCLAW_MCP_APPS_BIND_ADDRESS:-127.0.0.1}:${OPENCLAW_MCP_APPS_PORT:-3073}:3073"
     environment:
       HOME: /home/node
       OPENCLAW_HOME: /home/node
@@ -97,16 +92,13 @@ services:
       OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
       OPENCLAW_GATEWAY_PORT: "3072"
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?set OPENCLAW_GATEWAY_TOKEN}
-      XDG_CACHE_HOME: /home/node/.openclaw/.cache
-      NPM_CONFIG_CACHE: /home/node/.npm
-      UV_CACHE_DIR: /home/node/.cache/uv
+      NPM_CONFIG_CACHE: /home/node/.cache/npm
     volumes:
       - openclaw-state:/home/node/.openclaw
       - openclaw-update-captures:/home/node/.openclaw.update-captures
       - openclaw-auth-secrets:/home/node/.config/openclaw
       - openclaw-trash:/home/node/.Trash
-      - openclaw-npm-cache:/home/node/.npm
-      - openclaw-uv-cache:/home/node/.cache/uv
+      - openclaw-cache:/home/node/.cache
       - openclaw-local:/home/node/.local
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -125,6 +117,5 @@ volumes:
   openclaw-update-captures:
   openclaw-auth-secrets:
   openclaw-trash:
-  openclaw-npm-cache:
-  openclaw-uv-cache:
+  openclaw-cache:
   openclaw-local:
